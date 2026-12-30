@@ -1,67 +1,68 @@
-
 <!DOCTYPE html>
 <html lang="id">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LEPAS Microphone Test</title>
+<title>LEPAS Test 2</title>
 </head>
 <body>
-<h2>LEPAS Microphone Test</h2>
+<h2>LEPAS Test 2 - Kamera Tanpa Audio Stream</h2>
 
-<button id="test">Tes Kamera + Mikrofon</button>
+<button id="test">Mulai Tes</button>
 <button id="stop">Stop</button>
 
 <p id="status">Belum dites</p>
 <video id="video" autoplay muted playsinline width="280"></video>
 
 <script>
+let cameraStream;
+let recognition;
+
 const statusText = document.getElementById('status');
-let stream;
 
 document.getElementById('test').onclick = async () => {
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: true,
-      video: true
+    // Hanya membuka kamera, tidak membuka mikrofon.
+    cameraStream = await navigator.mediaDevices.getUserMedia({
+      video: true,
+      audio: false
     });
 
-    document.getElementById('video').srcObject = stream;
+    document.getElementById('video').srcObject = cameraStream;
 
-    const audio = stream.getAudioTracks();
-    const video = stream.getVideoTracks();
-
-    statusText.innerText =
-      'Kamera: ' + video.length +
-      '\nAudio: ' + audio.length +
-      '\nAudio aktif: ' + (audio[0]?.enabled) +
-      '\nAudio ready: ' + (audio[0]?.readyState);
+    statusText.innerText = 'Kamera aktif. Menyiapkan pengenalan suara...';
 
     const SR = window.SpeechRecognition ||
                window.webkitSpeechRecognition;
 
     if (!SR) {
-      statusText.innerText += '\nSpeechRecognition: Tidak tersedia';
+      statusText.innerText += '\nSpeechRecognition tidak tersedia.';
       return;
     }
 
-    const recognition = new SR();
+    recognition = new SR();
     recognition.lang = 'id-ID';
     recognition.continuous = true;
     recognition.interimResults = true;
 
     recognition.onstart = () => {
-      statusText.innerText += '\nSpeechRecognition: Aktif';
+      statusText.innerText = 'SpeechRecognition aktif. Silakan bicara.';
     };
 
     recognition.onresult = e => {
-      statusText.innerText +=
-        '\nTerdengar: ' +
-        e.results[e.results.length-1][0].transcript;
+      let text = '';
+      for (let i = 0; i < e.results.length; i++) {
+        text += e.results[i][0].transcript + ' ';
+      }
+      statusText.innerText = 'Terdengar: ' + text;
     };
 
     recognition.onerror = e => {
-      statusText.innerText += '\nError: ' + e.error;
+      statusText.innerText = 'Error: ' + e.error;
+    };
+
+    recognition.onend = () => {
+      statusText.innerText += '\nSpeechRecognition berhenti.';
     };
 
     recognition.start();
@@ -72,10 +73,13 @@ document.getElementById('test').onclick = async () => {
 };
 
 document.getElementById('stop').onclick = () => {
-  if (stream) {
-    stream.getTracks().forEach(t => t.stop());
+  if (recognition) recognition.stop();
+
+  if (cameraStream) {
+    cameraStream.getTracks().forEach(t => t.stop());
   }
-  statusText.innerText += '\nTes dihentikan';
+
+  statusText.innerText += '\nTes dihentikan.';
 };
 </script>
 </body>
