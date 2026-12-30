@@ -106,9 +106,16 @@ let timer = null;
 let recognition = null;
 let isListening = false;
 let isSending = false;
+let isEvaluating = false;
+
 let voiceBuffer = '';
 let manualStop = false;
+let wantListen = false;
 let recognitionError = '';
+let restartTimer = null;
+let evaluationStarted = false;
+
+const API = 'https://script.google.com/macros/s/AKfycbwfViILzVJKPd8wLwDnWQRgV91keiMuPjcOsyNHStAIsCTdp-9eXwyDcHTHh6uHjgx3/exec';
 
 function add(text,me){
   const d = document.createElement('div');
@@ -118,29 +125,75 @@ function add(text,me){
   d.scrollIntoView({behavior:'smooth'});
 }
 
-const API = 'https://script.google.com/macros/s/AKfycbwfViILzVJKPd8wLwDnWQRgV91keiMuPjcOsyNHStAIsCTdp-9eXwyDcHTHh6uHjgx3/exec';
+async function call(data,timeoutMs=90000){
+  const controller = new AbortController();
 
-async function call(data){
-  const response = await fetch(API,{
-    method:'POST',
-    body:JSON.stringify({
-      ...data,
-      model:$('model').value,
-      history
-    })
-  });
+  const timeout = setTimeout(()=>{
+    controller.abort();
+  },timeoutMs);
 
-  const result = await response.json();
-  if(result.error) throw new Error(result.error);
-  return result;
+  try{
+    const response = await fetch(API,{
+      method:'POST',
+      body:JSON.stringify({
+        ...data,
+        model:$('model').value,
+        history
+      }),
+      signal:controller.signal
+    });
+
+    if(!response.ok){
+      throw new Error('Server memberikan respons HTTP '+response.status);
+    }
+
+    const result = await response.json();
+
+    if(result.error) throw new Error(result.error);
+
+    return result;
+
+  }catch(e){
+    if(e.name === 'AbortError'){
+      throw new Error('Server tidak merespons dalam 90 detik. Silakan coba lagi.');
+    }
+    throw e;
+
+  }finally{
+    clearTimeout(timeout);
+  }
 }
 
-function busy(b){
-  $('end').disabled = b;
+function setMicState(listening){
+  isListening = listening;
+
+  if(listening){
+    $('mic').textContent = '⏹ Selesai Bicara';
+    $('mic').classList.add('listening');
+  }else{
+    $('mic').textContent = '🎤 Bicara';
+    $('mic').classList.remove('listening');
+  }
+}
+
+function updateControls(){
+  const locked = isEvaluating;
+
+  $('mic').disabled = locked || isSending;
+  $('end').disabled = locked || isSending;
 }
 
 function stopDevices(){
-  stopListening();
+  wantListen = false;
+  manualStop = false;
+  clearTimeout(restartTimer);
+  clearTimeout(timer);
+
+  if(recognition && isListening){
+    try{recognition.abort();}catch(e){}
+  }
+
+  setMicState(false);
 
   if(rec && rec.state !== 'inactive'){
     try{rec.stop();}catch(e){}
@@ -156,7 +209,7 @@ function stopDevices(){
 }
 
 // ==========================================
-// PENGENALAN SUARA - VERSI SEDERHANA
+// PENGENALAN SUARA
 // ==========================================
 
 const SR = window.SpeechRecognition ||
@@ -167,38 +220,44 @@ if(SR){
 
   recognition.lang = 'id-ID';
 
-  // Satu sesi setiap kali tombol ditekan
-  recognition.continuous = false;
-  recognition.interimResults = false;
+  // Memungkinkan Sales berhenti sejenak saat berbicara
+  recognition.continuous = true;
+  recognition.interimResults = true;
   recognition.maxAlternatives = 1;
 
   recognition.onstart = ()=>{
-    isListening = true;
-    manualStop = false;
+    setMicState(true);
     recognitionError = '';
-
-    $('mic').textContent = '⏹ Selesai Bicara';
-    $('mic').classList.add('listening');
 
     $('statusMic').textContent =
       '🎤 Sedang mendengarkan. Silakan berbicara.';
   };
 
   recognition.onresult = e=>{
-    let text = '';
+    let finalText = '';
+    let interimText = '';
 
-    for(let i=0; i<e.results.length; i++){
+    for(let i=e.resultIndex; i<e.results.length; i++){
+      const text = e.results[i][0].transcript;
+
       if(e.results[i].isFinal){
-        text += e.results[i][0].transcript + ' ';
+        finalText += text + ' ';
+      }else{
+        interimText += text;
       }
     }
 
-    if(text.trim()){
-      voiceBuffer += text;
-      $('msg').value = voiceBuffer.trim();
+    if(finalText.trim()){
+      voiceBuffer += finalText;
+    }
+
+    const displayText = (voiceBuffer + ' ' + interimText).trim();
+
+    if(displayText){
+      $('msg').value = displayText;
 
       $('statusMic').textContent =
-        '✅ Ucapan berhasil ditangkap.';
+        '✅ Suara terdeteksi. Silakan lanjutkan berbicara.';
     }
   };
 
@@ -206,44 +265,67 @@ if(SR){
     console.log('Speech Recognition Error:',e.error);
     recognitionError = e.error;
 
-    if(e.error === 'not-allowed' ||
-       e.error === 'service-not-allowed'){
+    if(e.error === 'no-speech'){
+      // Jangan langsung mengakhiri sesi.
+      // Biarkan mekanisme restart mencoba kembali.
+      $('statusMic').textContent =
+        'Belum ada ucapan. Mikrofon akan mencoba mendengarkan kembali.';
+
+    }else if(e.error === 'not-allowed' ||
+             e.error === 'service-not-allowed'){
+      wantListen = false;
       $('statusMic').textContent =
         'Izin mikrofon ditolak. Periksa izin mikrofon browser.';
 
     }else if(e.error === 'audio-capture'){
+      wantListen = false;
       $('statusMic').textContent =
         'Mikrofon tidak ditemukan atau sedang digunakan aplikasi lain.';
 
     }else if(e.error === 'network'){
+      wantListen = false;
       $('statusMic').textContent =
         'Gangguan jaringan pengenalan suara. Periksa internet.';
 
-    }else if(e.error === 'no-speech'){
-      $('statusMic').textContent =
-        'Belum ada ucapan yang tertangkap. Silakan coba lagi.';
-
     }else if(e.error !== 'aborted'){
+      wantListen = false;
       $('statusMic').textContent =
-        'Kendala pengenalan suara: ' + e.error;
+        'Kendala pengenalan suara: '+e.error;
     }
   };
 
   recognition.onend = ()=>{
-    isListening = false;
+    setMicState(false);
 
-    $('mic').textContent = '🎤 Bicara';
-    $('mic').classList.remove('listening');
+    // Hanya kirim jika Sales menekan tombol selesai
+    if(manualStop){
+      manualStop = false;
+      wantListen = false;
+      clearTimeout(restartTimer);
 
-    // Jika ada ucapan, langsung kirim ke AI
-    if(voiceBuffer.trim()){
-      kirimUcapanOtomatis();
+      if(voiceBuffer.trim()){
+        kirimUcapanOtomatis();
+      }else{
+        $('msg').value = '';
+        $('statusMic').textContent =
+          'Tidak ada ucapan yang tertangkap. Tekan Bicara untuk mencoba lagi.';
+      }
+
       return;
     }
 
-    if(!recognitionError){
-      $('statusMic').textContent =
-        'Tidak ada ucapan yang tertangkap. Tekan Bicara untuk mencoba lagi.';
+    // Jika browser Android menghentikan sesi karena jeda,
+    // coba aktifkan kembali selama Sales belum menekan selesai.
+    if(wantListen && !isEvaluating && !isSending){
+      restartTimer = setTimeout(()=>{
+        if(wantListen && !isListening && !isEvaluating){
+          try{
+            recognition.start();
+          }catch(e){
+            console.log('Recognition restart:',e);
+          }
+        }
+      },500);
     }
   };
 
@@ -258,18 +340,26 @@ if(SR){
 // ==========================================
 
 $('mic').onclick = ()=>{
-  if(isSending || !recognition) return;
+  if(isEvaluating || isSending || !recognition) return;
 
   if(isListening){
+    // Tombol langsung berubah sebelum menunggu onend
     manualStop = true;
+    wantListen = false;
+    clearTimeout(restartTimer);
+
+    $('mic').disabled = true;
 
     $('statusMic').textContent =
-      '⏳ Memproses ucapan Sales...';
+      '⏳ Menyelesaikan ucapan Sales...';
 
     try{
       recognition.stop();
     }catch(e){
       console.log(e);
+      setMicState(false);
+      manualStop = false;
+      $('mic').disabled = false;
     }
 
     return;
@@ -278,14 +368,13 @@ $('mic').onclick = ()=>{
   voiceBuffer = '';
   $('msg').value = '';
   manualStop = false;
+  wantListen = true;
   recognitionError = '';
-
-  $('statusMic').textContent =
-    '⏳ Mengaktifkan mikrofon...';
 
   try{
     recognition.start();
   }catch(e){
+    wantListen = false;
     console.log(e);
 
     $('statusMic').textContent =
@@ -300,12 +389,13 @@ $('mic').onclick = ()=>{
 async function kirimUcapanOtomatis(){
   const t = voiceBuffer.trim();
 
-  if(!t || isSending) return;
+  if(!t || isSending || isEvaluating) return;
 
   voiceBuffer = '';
   $('msg').value = '';
 
   isSending = true;
+  updateControls();
 
   history.push({me:true,text:t});
   add(t,true);
@@ -313,29 +403,34 @@ async function kirimUcapanOtomatis(){
   $('statusMic').textContent =
     '⏳ Mengirim ucapan ke konsumen AI...';
 
-  busy(true);
-
   try{
-    const {reply} = await call({action:'chat'});
+    const result = await call({action:'chat'});
 
-    history.push({text:reply});
-    add(reply);
+    if(!result.reply){
+      throw new Error('Respons konsumen AI kosong.');
+    }
+
+    history.push({text:result.reply});
+    add(result.reply);
 
     $('statusMic').textContent =
       '🔊 Konsumen sedang menjawab...';
 
-    await bicaraNatural(reply);
+    await bicaraNatural(result.reply);
 
   }catch(e){
     history.pop();
     add('Gagal: '+e.message);
+
+  }finally{
+    isSending = false;
+    updateControls();
+
+    if(!isEvaluating){
+      $('statusMic').textContent =
+        '🎤 Tekan Bicara untuk melanjutkan percakapan.';
+    }
   }
-
-  isSending = false;
-  busy(false);
-
-  $('statusMic').textContent =
-    '🎤 Tekan Bicara untuk melanjutkan percakapan.';
 }
 
 // ==========================================
@@ -373,15 +468,15 @@ function bicaraNatural(text){
 }
 
 function stopListening(){
+  wantListen = false;
+  manualStop = false;
+  clearTimeout(restartTimer);
+
   if(recognition && isListening){
     try{recognition.abort();}catch(e){}
   }
 
-  isListening = false;
-  manualStop = false;
-
-  $('mic').textContent = '🎤 Bicara';
-  $('mic').classList.remove('listening');
+  setMicState(false);
 }
 
 // ==========================================
@@ -411,7 +506,7 @@ $('start').onclick = async()=>{
   try{
     if(pakaiKamera){
 
-      // Kamera hanya mengambil video
+      // Kamera tetap terpisah dari SpeechRecognition
       stream = await navigator.mediaDevices.getUserMedia({
         video:{
           width:320,
@@ -456,6 +551,7 @@ $('start').onclick = async()=>{
       timer = setTimeout(()=>{
         if(rec && rec.state !== 'inactive'){
           rec.stop();
+
           $('statusMic').textContent =
             'Batas rekaman video 5 menit telah tercapai.';
         }
@@ -485,6 +581,8 @@ $('start').onclick = async()=>{
 // ==========================================
 
 $('end').onclick = async()=>{
+  if(isEvaluating) return;
+
   if(isListening){
     return alert('Tekan Selesai Bicara terlebih dahulu.');
   }
@@ -497,13 +595,18 @@ $('end').onclick = async()=>{
     return alert('Percakapan masih terlalu singkat.');
   }
 
+  // Kunci seluruh aktivitas sebelum proses penilaian
+  isEvaluating = true;
+  wantListen = false;
   stopListening();
+
+  $('mic').disabled = true;
+  $('end').disabled = true;
+  $('start').disabled = true;
 
   if('speechSynthesis' in window){
     speechSynthesis.cancel();
   }
-
-  busy(true);
 
   $('statusMic').textContent =
     '⏳ Mengakhiri simulasi dan menyiapkan penilaian...';
@@ -539,6 +642,7 @@ $('end').onclick = async()=>{
       });
     }
 
+    // Kamera dihentikan setelah rekaman selesai
     if(stream){
       stream.getTracks().forEach(track=>track.stop());
       stream = null;
@@ -547,6 +651,9 @@ $('end').onclick = async()=>{
     $('view').srcObject = null;
     $('view').hidden = true;
 
+    $('statusMic').textContent =
+      '⏳ Mengirim percakapan untuk dinilai. Mohon tunggu...';
+
     const s = await call({
       action:'score',
       video,
@@ -554,8 +661,6 @@ $('end').onclick = async()=>{
       cabang:$('cabang').value,
       periode:$('periode').value
     });
-
-    if(s.error) throw new Error(s.error);
 
     add(
 `HASIL PENILAIAN
@@ -581,7 +686,14 @@ ${s.saran}`
 
   }catch(e){
     add('Gagal menyimpan: '+e.message);
-    busy(false);
+
+    $('statusMic').textContent =
+      'Penilaian belum berhasil. Periksa koneksi lalu coba kembali.';
+
+    // Aktifkan kembali tombol penilaian agar bisa dicoba ulang
+    isEvaluating = false;
+    $('mic').disabled = false;
+    $('end').disabled = false;
   }
 };
 
