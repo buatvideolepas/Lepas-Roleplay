@@ -1,0 +1,82 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LEPAS Microphone Test</title>
+</head>
+<body>
+<h2>LEPAS Microphone Test</h2>
+
+<button id="test">Tes Kamera + Mikrofon</button>
+<button id="stop">Stop</button>
+
+<p id="status">Belum dites</p>
+<video id="video" autoplay muted playsinline width="280"></video>
+
+<script>
+const statusText = document.getElementById('status');
+let stream;
+
+document.getElementById('test').onclick = async () => {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: true,
+      video: true
+    });
+
+    document.getElementById('video').srcObject = stream;
+
+    const audio = stream.getAudioTracks();
+    const video = stream.getVideoTracks();
+
+    statusText.innerText =
+      'Kamera: ' + video.length +
+      '\nAudio: ' + audio.length +
+      '\nAudio aktif: ' + (audio[0]?.enabled) +
+      '\nAudio ready: ' + (audio[0]?.readyState);
+
+    const SR = window.SpeechRecognition ||
+               window.webkitSpeechRecognition;
+
+    if (!SR) {
+      statusText.innerText += '\nSpeechRecognition: Tidak tersedia';
+      return;
+    }
+
+    const recognition = new SR();
+    recognition.lang = 'id-ID';
+    recognition.continuous = true;
+    recognition.interimResults = true;
+
+    recognition.onstart = () => {
+      statusText.innerText += '\nSpeechRecognition: Aktif';
+    };
+
+    recognition.onresult = e => {
+      statusText.innerText +=
+        '\nTerdengar: ' +
+        e.results[e.results.length-1][0].transcript;
+    };
+
+    recognition.onerror = e => {
+      statusText.innerText += '\nError: ' + e.error;
+    };
+
+    recognition.start();
+
+  } catch (e) {
+    statusText.innerText = 'Error: ' + e.name + ' - ' + e.message;
+  }
+};
+
+document.getElementById('stop').onclick = () => {
+  if (stream) {
+    stream.getTracks().forEach(t => t.stop());
+  }
+  statusText.innerText += '\nTes dihentikan';
+};
+</script>
+</body>
+</html>
