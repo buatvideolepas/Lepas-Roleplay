@@ -108,8 +108,7 @@ let isListening = false;
 let isSending = false;
 let voiceBuffer = '';
 let manualStop = false;
-let wantListen = false;
-let recognitionTimer = null;
+let recognitionError = '';
 
 function add(text,me){
   const d = document.createElement('div');
@@ -157,7 +156,7 @@ function stopDevices(){
 }
 
 // ==========================================
-// PENGENALAN SUARA
+// PENGENALAN SUARA - VERSI SEDERHANA
 // ==========================================
 
 const SR = window.SpeechRecognition ||
@@ -167,107 +166,84 @@ if(SR){
   recognition = new SR();
 
   recognition.lang = 'id-ID';
-  recognition.continuous = true;
-  recognition.interimResults = true;
+
+  // Satu sesi setiap kali tombol ditekan
+  recognition.continuous = false;
+  recognition.interimResults = false;
   recognition.maxAlternatives = 1;
 
   recognition.onstart = ()=>{
     isListening = true;
+    manualStop = false;
+    recognitionError = '';
+
     $('mic').textContent = '⏹ Selesai Bicara';
     $('mic').classList.add('listening');
 
     $('statusMic').textContent =
-      '🎤 Sedang mendengarkan. Tekan Selesai Bicara jika sudah selesai.';
+      '🎤 Sedang mendengarkan. Silakan berbicara.';
   };
 
   recognition.onresult = e=>{
-    let finalText = '';
-    let interimText = '';
+    let text = '';
 
-    for(let i=e.resultIndex; i<e.results.length; i++){
-      const text = e.results[i][0].transcript;
-
+    for(let i=0; i<e.results.length; i++){
       if(e.results[i].isFinal){
-        finalText += text + ' ';
-      }else{
-        interimText += text;
+        text += e.results[i][0].transcript + ' ';
       }
     }
 
-    if(finalText.trim()){
-      voiceBuffer += finalText;
-    }
+    if(text.trim()){
+      voiceBuffer += text;
+      $('msg').value = voiceBuffer.trim();
 
-    $('msg').value =
-      (voiceBuffer + ' ' + interimText).trim();
-
-    if($('msg').value){
       $('statusMic').textContent =
-        '✅ Suara terdeteksi. Lanjutkan berbicara atau tekan Selesai Bicara.';
+        '✅ Ucapan berhasil ditangkap.';
     }
   };
 
   recognition.onerror = e=>{
     console.log('Speech Recognition Error:',e.error);
+    recognitionError = e.error;
 
     if(e.error === 'not-allowed' ||
        e.error === 'service-not-allowed'){
-      wantListen = false;
       $('statusMic').textContent =
         'Izin mikrofon ditolak. Periksa izin mikrofon browser.';
 
     }else if(e.error === 'audio-capture'){
-      wantListen = false;
       $('statusMic').textContent =
         'Mikrofon tidak ditemukan atau sedang digunakan aplikasi lain.';
 
     }else if(e.error === 'network'){
-      wantListen = false;
       $('statusMic').textContent =
         'Gangguan jaringan pengenalan suara. Periksa internet.';
 
     }else if(e.error === 'no-speech'){
-      wantListen = false;
       $('statusMic').textContent =
         'Belum ada ucapan yang tertangkap. Silakan coba lagi.';
 
     }else if(e.error !== 'aborted'){
-      wantListen = false;
       $('statusMic').textContent =
-        'Kendala pengenalan suara: '+e.error;
+        'Kendala pengenalan suara: ' + e.error;
     }
   };
 
   recognition.onend = ()=>{
     isListening = false;
+
     $('mic').textContent = '🎤 Bicara';
     $('mic').classList.remove('listening');
 
-    if(manualStop){
-      manualStop = false;
-      wantListen = false;
-      clearTimeout(recognitionTimer);
-
-      if(voiceBuffer.trim()){
-        kirimUcapanOtomatis();
-      }else{
-        $('msg').value = '';
-        $('statusMic').textContent =
-          'Tidak ada ucapan yang tertangkap. Tekan Bicara untuk mencoba lagi.';
-      }
+    // Jika ada ucapan, langsung kirim ke AI
+    if(voiceBuffer.trim()){
+      kirimUcapanOtomatis();
       return;
     }
 
-    if(wantListen && !isSending){
-      recognitionTimer = setTimeout(()=>{
-        if(wantListen && !isListening){
-          try{
-            recognition.start();
-          }catch(e){
-            console.log('Recognition restart:',e);
-          }
-        }
-      },500);
+    if(!recognitionError){
+      $('statusMic').textContent =
+        'Tidak ada ucapan yang tertangkap. Tekan Bicara untuk mencoba lagi.';
     }
   };
 
@@ -285,7 +261,6 @@ $('mic').onclick = ()=>{
   if(isSending || !recognition) return;
 
   if(isListening){
-    wantListen = false;
     manualStop = true;
 
     $('statusMic').textContent =
@@ -294,23 +269,27 @@ $('mic').onclick = ()=>{
     try{
       recognition.stop();
     }catch(e){
-      manualStop = false;
+      console.log(e);
     }
+
     return;
   }
 
   voiceBuffer = '';
   $('msg').value = '';
   manualStop = false;
-  wantListen = true;
+  recognitionError = '';
+
+  $('statusMic').textContent =
+    '⏳ Mengaktifkan mikrofon...';
 
   try{
     recognition.start();
   }catch(e){
-    wantListen = false;
+    console.log(e);
+
     $('statusMic').textContent =
       'Tidak dapat mengaktifkan mikrofon. Coba tekan kembali.';
-    console.log(e);
   }
 };
 
@@ -320,6 +299,7 @@ $('mic').onclick = ()=>{
 
 async function kirimUcapanOtomatis(){
   const t = voiceBuffer.trim();
+
   if(!t || isSending) return;
 
   voiceBuffer = '';
@@ -393,15 +373,13 @@ function bicaraNatural(text){
 }
 
 function stopListening(){
-  wantListen = false;
-  manualStop = false;
-  clearTimeout(recognitionTimer);
-
   if(recognition && isListening){
-    try{recognition.stop();}catch(e){}
+    try{recognition.abort();}catch(e){}
   }
 
   isListening = false;
+  manualStop = false;
+
   $('mic').textContent = '🎤 Bicara';
   $('mic').classList.remove('listening');
 }
@@ -433,9 +411,7 @@ $('start').onclick = async()=>{
   try{
     if(pakaiKamera){
 
-      // PENTING:
-      // Kamera hanya mengambil video.
-      // Mikrofon ditangani SpeechRecognition secara terpisah.
+      // Kamera hanya mengambil video
       stream = await navigator.mediaDevices.getUserMedia({
         video:{
           width:320,
@@ -511,6 +487,10 @@ $('start').onclick = async()=>{
 $('end').onclick = async()=>{
   if(isListening){
     return alert('Tekan Selesai Bicara terlebih dahulu.');
+  }
+
+  if(isSending){
+    return alert('Tunggu jawaban konsumen AI selesai terlebih dahulu.');
   }
 
   if(history.length < 4){
