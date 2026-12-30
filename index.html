@@ -29,10 +29,7 @@ button{
   color:#fff;
   cursor:pointer;
 }
-button:disabled{
-  opacity:.5;
-  cursor:not-allowed;
-}
+button:disabled{opacity:.5;cursor:not-allowed}
 #log div{
   padding:8px 12px;
   border-radius:10px;
@@ -40,31 +37,15 @@ button:disabled{
   background:#fff;
   white-space:pre-wrap;
 }
-#log .me{
-  background:#d9ecef;
-  margin-left:40px;
-}
-video{
-  width:160px;
-  border-radius:8px;
-  display:block;
-}
-.status{
-  font-size:13px;
-  color:#52636b;
-  margin:5px 0 10px;
-}
-#statusMic{
+#log .me{background:#d9ecef;margin-left:40px}
+video{width:160px;border-radius:8px;display:block}
+.status,#statusMic{
   font-size:13px;
   color:#52636b;
   margin:10px 0;
 }
 #send{display:none!important}
-#mic{
-  display:inline-block;
-  min-width:150px;
-  background:#1f3a4d;
-}
+#mic{display:inline-block;min-width:150px;background:#1f3a4d}
 #mic.listening{background:#b83232}
 </style>
 </head>
@@ -74,7 +55,6 @@ video{
 <h2>Lepas Roleplay Konsumen</h2>
 
 <div id="setup">
-
   <input id="nama" placeholder="Nama sales">
   <input id="cabang" placeholder="Cabang / dealer">
 
@@ -94,38 +74,27 @@ video{
 
   <label>
     <input type="checkbox" id="cam" style="width:auto">
-    Rekam video tanpa audio (saya setuju direkam dan disimpan untuk penilaian, maks. 5 menit)
+    Rekam video dan audio untuk penilaian (maks. 5 menit)
   </label>
 
   <p class="status">
-    Setelah simulasi dimulai, tekan tombol Bicara untuk mulai berbicara.
-    Tekan kembali tombol tersebut jika sudah selesai berbicara.
-    Kamera hanya diperlukan jika Rekam Video dipilih.
+    Tekan Bicara untuk mulai berbicara. Tekan kembali jika sudah selesai.
+    Jika rekam video dipilih, suara Sales juga akan ikut direkam.
   </p>
 
-  <br>
   <button id="start">Mulai</button>
-
 </div>
 
 <div id="room" hidden>
-
   <video id="view" muted autoplay playsinline hidden></video>
-
   <div id="statusMic">Menyiapkan percakapan...</div>
-
   <div id="log"></div>
-
   <input id="msg" placeholder="Ucapan Sales akan muncul di sini..." readonly>
-
   <button id="mic">🎤 Bicara</button>
-
   <button id="end">Selesai &amp; Nilai</button>
-
 </div>
 
 <script>
-
 const $ = id => document.getElementById(id);
 
 let history = [];
@@ -140,31 +109,19 @@ let isSending = false;
 let voiceBuffer = '';
 let manualStop = false;
 let wantListen = false;
-let interimText = '';
 let recognitionTimer = null;
-
-// ==========================================
-// TAMPILKAN PERCAKAPAN
-// ==========================================
 
 function add(text,me){
   const d = document.createElement('div');
   d.textContent = text;
-
   if(me) d.className = 'me';
-
   $('log').append(d);
   d.scrollIntoView({behavior:'smooth'});
 }
 
-// ==========================================
-// KONEKSI GOOGLE APPS SCRIPT
-// ==========================================
-
 const API = 'https://script.google.com/macros/s/AKfycbwfViILzVJKPd8wLwDnWQRgV91keiMuPjcOsyNHStAIsCTdp-9eXwyDcHTHh6uHjgx3/exec';
 
 async function call(data){
-
   const response = await fetch(API,{
     method:'POST',
     body:JSON.stringify({
@@ -176,27 +133,15 @@ async function call(data){
 
   const result = await response.json();
 
-  if(result.error){
-    throw new Error(result.error);
-  }
-
+  if(result.error) throw new Error(result.error);
   return result;
 }
-
-// ==========================================
-// STATUS TOMBOL
-// ==========================================
 
 function busy(b){
   $('end').disabled = b;
 }
 
-// ==========================================
-// HENTIKAN PERANGKAT
-// ==========================================
-
 function stopDevices(){
-
   stopListening();
 
   if(rec && rec.state !== 'inactive'){
@@ -213,14 +158,13 @@ function stopDevices(){
 }
 
 // ==========================================
-// FITUR MIKROFON
+// SPEECH RECOGNITION
 // ==========================================
 
 const SR = window.SpeechRecognition ||
            window.webkitSpeechRecognition;
 
 if(SR){
-
   recognition = new SR();
 
   recognition.lang = 'id-ID';
@@ -229,37 +173,25 @@ if(SR){
   recognition.maxAlternatives = 1;
 
   recognition.onstart = ()=>{
-
     isListening = true;
-
     $('mic').textContent = '⏹ Selesai Bicara';
     $('mic').classList.add('listening');
-
     $('statusMic').textContent =
-      '🎤 Sedang mendengarkan. Silakan berbicara, lalu tekan Selesai Bicara.';
-
+      '🎤 Sedang mendengarkan. Tekan Selesai Bicara jika sudah selesai.';
   };
 
   recognition.onresult = e=>{
-
     let finalText = '';
-
-    interimText = '';
+    let interimText = '';
 
     for(let i=e.resultIndex; i<e.results.length; i++){
-
       const text = e.results[i][0].transcript;
 
       if(e.results[i].isFinal){
-
         finalText += text + ' ';
-
       }else{
-
         interimText += text;
-
       }
-
     }
 
     if(finalText.trim()){
@@ -270,150 +202,89 @@ if(SR){
       (voiceBuffer + ' ' + interimText).trim();
 
     if($('msg').value){
-
       $('statusMic').textContent =
-        '✅ Suara terdeteksi. Lanjutkan berbicara atau tekan Selesai Bicara.';
-
+        '✅ Suara terdeteksi. Silakan lanjutkan berbicara.';
     }
-
   };
 
   recognition.onerror = e=>{
-
-    console.log('Speech Recognition Error:',e.error);
+    console.log('Speech recognition error:',e.error);
 
     if(e.error === 'not-allowed' ||
        e.error === 'service-not-allowed'){
-
       wantListen = false;
-
       $('statusMic').textContent =
-        'Izin mikrofon ditolak. Periksa izin mikrofon Chrome.';
+        'Izin mikrofon ditolak. Periksa izin mikrofon browser.';
 
     }else if(e.error === 'audio-capture'){
-
       wantListen = false;
-
       $('statusMic').textContent =
         'Mikrofon tidak ditemukan atau sedang digunakan aplikasi lain.';
 
     }else if(e.error === 'network'){
-
       wantListen = false;
-
       $('statusMic').textContent =
-        'Gangguan jaringan pengenalan suara. Periksa internet dan coba lagi.';
-
-    }else if(e.error === 'aborted'){
-
-      if(!manualStop){
-
-        $('statusMic').textContent =
-          'Pengenalan suara terhenti. Tekan Bicara untuk mencoba lagi.';
-
-      }
+        'Gangguan jaringan pengenalan suara. Periksa internet.';
 
     }else if(e.error === 'no-speech'){
-
-      $('statusMic').textContent =
-        'Belum ada suara yang tertangkap. Silakan coba lagi.';
-
       wantListen = false;
-
-    }else{
-
-      wantListen = false;
-
       $('statusMic').textContent =
-        'Terjadi kendala pengenalan suara: ' + e.error;
+        'Belum ada ucapan yang tertangkap. Silakan coba lagi.';
 
+    }else if(e.error !== 'aborted'){
+      wantListen = false;
+      $('statusMic').textContent =
+        'Kendala pengenalan suara: '+e.error;
     }
-
   };
 
   recognition.onend = ()=>{
-
     isListening = false;
-
     $('mic').textContent = '🎤 Bicara';
     $('mic').classList.remove('listening');
 
-    // Pengguna menekan tombol untuk mengakhiri ucapan
     if(manualStop){
-
       manualStop = false;
       wantListen = false;
-
       clearTimeout(recognitionTimer);
 
-      const hasil = voiceBuffer.trim();
-
-      if(hasil){
-
+      if(voiceBuffer.trim()){
         kirimUcapanOtomatis();
-
       }else{
-
         $('msg').value = '';
-
         $('statusMic').textContent =
-          'Tidak ada ucapan yang tertangkap. Silakan tekan Bicara lagi.';
-
+          'Tidak ada ucapan yang tertangkap. Tekan Bicara untuk mencoba lagi.';
       }
-
       return;
     }
 
-    // Browser terkadang menghentikan recognition sendiri.
-    // Coba aktifkan kembali jika Sales masih berbicara.
     if(wantListen && !isSending){
-
       recognitionTimer = setTimeout(()=>{
-
         if(wantListen && !isListening){
-
           try{
             recognition.start();
           }catch(e){
-            console.log('Recognition restart:',e);
+            console.log('Restart recognition:',e);
           }
-
         }
-
       },500);
-
     }
-
   };
 
 }else{
-
   $('mic').disabled = true;
-
   $('statusMic').textContent =
     'Browser tidak mendukung pengenalan suara. Gunakan Chrome terbaru.';
-
 }
 
 // ==========================================
-// TOMBOL MIKROFON
+// TOMBOL BICARA
 // ==========================================
 
 $('mic').onclick = ()=>{
+  if(isSending || !recognition) return;
 
-  if(isSending) return;
-
-  if(!recognition){
-
-    alert('Browser tidak mendukung pengenalan suara.');
-
-    return;
-
-  }
-
-  // Jika sedang mendengarkan, tekan untuk berhenti.
   if(isListening){
-
     wantListen = false;
     manualStop = true;
 
@@ -421,65 +292,43 @@ $('mic').onclick = ()=>{
       '⏳ Memproses ucapan Sales...';
 
     try{
-
       recognition.stop();
-
     }catch(e){
-
       manualStop = false;
-
     }
-
     return;
-
   }
 
-  // Mulai sesi baru
   voiceBuffer = '';
-  interimText = '';
-
   $('msg').value = '';
-
   manualStop = false;
   wantListen = true;
 
   try{
-
     recognition.start();
-
   }catch(e){
-
     wantListen = false;
-
     $('statusMic').textContent =
-      'Tidak dapat mengaktifkan mikrofon. Tunggu sebentar lalu coba kembali.';
-
+      'Tidak dapat mengaktifkan mikrofon. Coba tekan kembali.';
+    console.log(e);
   }
-
 };
 
 // ==========================================
-// KIRIM UCAPAN SALES KE AI
+// KIRIM UCAPAN KE AI
 // ==========================================
 
 async function kirimUcapanOtomatis(){
-
   const t = voiceBuffer.trim();
 
   if(!t || isSending) return;
 
   voiceBuffer = '';
-  interimText = '';
-
   $('msg').value = '';
 
   isSending = true;
 
-  history.push({
-    me:true,
-    text:t
-  });
-
+  history.push({me:true,text:t});
   add(t,true);
 
   $('statusMic').textContent =
@@ -488,15 +337,9 @@ async function kirimUcapanOtomatis(){
   busy(true);
 
   try{
+    const {reply} = await call({action:'chat'});
 
-    const {reply} = await call({
-      action:'chat'
-    });
-
-    history.push({
-      text:reply
-    });
-
+    history.push({text:reply});
     add(reply);
 
     $('statusMic').textContent =
@@ -505,20 +348,15 @@ async function kirimUcapanOtomatis(){
     await bicaraNatural(reply);
 
   }catch(e){
-
     history.pop();
-
     add('Gagal: '+e.message);
-
   }
 
   isSending = false;
-
   busy(false);
 
   $('statusMic').textContent =
     '🎤 Tekan Bicara untuk melanjutkan percakapan.';
-
 }
 
 // ==========================================
@@ -526,9 +364,7 @@ async function kirimUcapanOtomatis(){
 // ==========================================
 
 function bicaraNatural(text){
-
   return new Promise(resolve=>{
-
     if(!('speechSynthesis' in window)){
       resolve();
       return;
@@ -537,16 +373,13 @@ function bicaraNatural(text){
     speechSynthesis.cancel();
 
     const u = new SpeechSynthesisUtterance(text);
-
     const voices = speechSynthesis.getVoices();
 
     const suaraIndonesia = voices.find(
       v=>v.lang && v.lang.toLowerCase().startsWith('id')
     );
 
-    if(suaraIndonesia){
-      u.voice = suaraIndonesia;
-    }
+    if(suaraIndonesia) u.voice = suaraIndonesia;
 
     u.lang = 'id-ID';
     u.rate = 0.93;
@@ -557,35 +390,21 @@ function bicaraNatural(text){
     u.onerror = resolve;
 
     speechSynthesis.speak(u);
-
   });
-
 }
 
-// ==========================================
-// HENTIKAN MIKROFON
-// ==========================================
-
 function stopListening(){
-
   wantListen = false;
   manualStop = false;
-
   clearTimeout(recognitionTimer);
 
   if(recognition && isListening){
-
-    try{
-      recognition.stop();
-    }catch(e){}
-
+    try{recognition.stop();}catch(e){}
   }
 
   isListening = false;
-
   $('mic').textContent = '🎤 Bicara';
   $('mic').classList.remove('listening');
-
 }
 
 // ==========================================
@@ -593,88 +412,80 @@ function stopListening(){
 // ==========================================
 
 $('start').onclick = async()=>{
-
   if(!$('nama').value.trim()){
-
     return alert('Isi nama sales terlebih dahulu.');
-
   }
 
   const pakaiKamera = $('cam').checked;
 
-  if(pakaiKamera && (!navigator.mediaDevices ||
-     !navigator.mediaDevices.getUserMedia)){
-
-    return alert(
-      'Browser tidak mendukung akses kamera. Gunakan browser terbaru.'
-    );
-
+  if(pakaiKamera &&
+     (!navigator.mediaDevices ||
+      !navigator.mediaDevices.getUserMedia)){
+    return alert('Browser tidak mendukung akses kamera.');
   }
 
   if(!SR){
-
-    return alert(
-      'Pengenalan suara tidak didukung browser ini. Gunakan Google Chrome.'
-    );
-
+    return alert('Pengenalan suara tidak didukung browser ini. Gunakan Chrome terbaru.');
   }
 
   $('start').disabled = true;
-  $('start').textContent = 'Meminta izin perangkat...';
+  $('start').textContent = 'Menyiapkan perangkat...';
 
   try{
-
-    // Kamera hanya dibuka jika Sales memilih rekam video.
-    // Mikrofon khusus untuk SpeechRecognition.
     if(pakaiKamera){
-
+      // Kamera dan mikrofon direkam dalam satu stream.
       stream = await navigator.mediaDevices.getUserMedia({
-
-        audio:false,
-        video:{width:320,height:240}
-
+        audio:{
+          echoCancellation:true,
+          noiseSuppression:true,
+          autoGainControl:true
+        },
+        video:{
+          width:320,
+          height:240
+        }
       });
 
       $('view').srcObject = stream;
       $('view').hidden = false;
 
       if(!window.MediaRecorder){
-
         throw new Error('Browser tidak mendukung perekaman video.');
-
       }
 
-      rec = new MediaRecorder(stream,{
+      let mime = '';
 
-        videoBitsPerSecond:200000
+      if(MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')){
+        mime = 'video/webm;codecs=vp8,opus';
+      }else if(MediaRecorder.isTypeSupported('video/webm')){
+        mime = 'video/webm';
+      }
 
-      });
+      rec = mime
+        ? new MediaRecorder(stream,{mimeType:mime})
+        : new MediaRecorder(stream);
 
       chunks = [];
 
       rec.ondataavailable = e=>{
-
-        if(e.data.size > 0){
+        if(e.data && e.data.size > 0){
           chunks.push(e.data);
         }
+      };
 
+      rec.onerror = e=>{
+        console.log('Recorder error:',e);
       };
 
       rec.start(1000);
 
       timer = setTimeout(()=>{
-
         if(rec && rec.state !== 'inactive'){
-
           rec.stop();
-
           $('statusMic').textContent =
             'Batas rekaman video 5 menit telah tercapai.';
-
         }
-
       },300000);
-
     }
 
     $('setup').hidden = true;
@@ -686,41 +497,13 @@ $('start').onclick = async()=>{
       '🎤 Mikrofon siap. Tekan tombol Bicara untuk memulai.';
 
   }catch(e){
-
     stopDevices();
 
-    let pesan = 'Tidak dapat mengakses perangkat.';
-
-    if(e.name === 'NotAllowedError' ||
-       e.name === 'PermissionDeniedError' ||
-       e.name === 'SecurityError'){
-
-      pesan =
-        'Akses kamera ditolak. Periksa izin situs di browser.';
-
-    }else if(e.name === 'NotFoundError'){
-
-      pesan =
-        'Kamera tidak ditemukan.';
-
-    }else if(e.name === 'NotReadableError'){
-
-      pesan =
-        'Kamera sedang digunakan aplikasi lain.';
-
-    }else{
-
-      pesan = e.message || pesan;
-
-    }
-
-    alert(pesan);
+    alert('Tidak dapat memulai perangkat: '+(e.message || e));
 
     $('start').disabled = false;
     $('start').textContent = 'Mulai';
-
   }
-
 };
 
 // ==========================================
@@ -728,13 +511,8 @@ $('start').onclick = async()=>{
 // ==========================================
 
 $('end').onclick = async()=>{
-
   if(history.length < 4){
-
-    return alert(
-      'Percakapan masih terlalu singkat.'
-    );
-
+    return alert('Percakapan masih terlalu singkat.');
   }
 
   stopListening();
@@ -751,26 +529,23 @@ $('end').onclick = async()=>{
   add('Sedang menilai...');
 
   try{
-
     let video = '';
 
     if(rec){
-
       clearTimeout(timer);
 
       if(rec.state !== 'inactive'){
-
         await new Promise(resolve=>{
-
-          rec.onstop = resolve;
+          rec.addEventListener('stop',resolve,{once:true});
           rec.stop();
-
         });
-
       }
 
-      video = await new Promise((resolve,reject)=>{
+      const blob = new Blob(chunks,{
+        type:rec.mimeType || 'video/webm'
+      });
 
+      video = await new Promise((resolve,reject)=>{
         const f = new FileReader();
 
         f.onload = ()=>{
@@ -778,41 +553,27 @@ $('end').onclick = async()=>{
         };
 
         f.onerror = reject;
-
-        f.readAsDataURL(new Blob(chunks));
-
+        f.readAsDataURL(blob);
       });
-
     }
 
     if(stream){
-
       stream.getTracks().forEach(track=>track.stop());
-
       stream = null;
-
     }
 
     $('view').srcObject = null;
     $('view').hidden = true;
 
     const s = await call({
-
       action:'score',
-
       video,
-
       nama:$('nama').value,
-
       cabang:$('cabang').value,
-
       periode:$('periode').value
-
     });
 
-    if(s.error){
-      throw new Error(s.error);
-    }
+    if(s.error) throw new Error(s.error);
 
     add(
 `HASIL PENILAIAN
@@ -837,16 +598,11 @@ ${s.saran}`
     $('end').disabled = true;
 
   }catch(e){
-
     add('Gagal menyimpan: '+e.message);
-
     busy(false);
-
   }
-
 };
 
 </script>
-
 </body>
 </html>
