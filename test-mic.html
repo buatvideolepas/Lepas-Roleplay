@@ -3,130 +3,87 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LEPAS Test Mic 3</title>
-
+<title>LEPAS Test Mic 4</title>
 <style>
-body{
-  font-family:Arial,sans-serif;
-  padding:20px;
-  background:#f4f6f7;
-}
-button{
-  padding:12px 18px;
-  margin:5px;
-  border:0;
-  border-radius:8px;
-  background:#1f3a4d;
-  color:white;
-  font-size:16px;
-}
-#hasil{
-  background:white;
-  padding:15px;
-  border-radius:8px;
-  margin-top:15px;
-  white-space:pre-wrap;
-  min-height:120px;
-}
+body{font-family:Arial;padding:20px;background:#f4f6f7}
+button{padding:12px;margin:5px;background:#1f3a4d;color:white;border:0;border-radius:8px}
+#hasil{background:white;padding:15px;margin-top:15px;border-radius:8px}
+#bar{height:25px;background:#ddd;border-radius:8px;overflow:hidden}
+#level{height:100%;width:0;background:#219653}
 </style>
 </head>
-
 <body>
 
-<h2>LEPAS Test Mic 3</h2>
-<p>Tes pengenalan suara tanpa kamera.</p>
+<h2>LEPAS Test Mic 4</h2>
+<p>Tes apakah mikrofon menerima suara.</p>
 
-<button id="mulai">🎤 Mulai Bicara</button>
-<button id="stop">⏹ Stop</button>
+<button id="start">Mulai Tes Mikrofon</button>
+<button id="stop">Stop</button>
 
 <div id="hasil">Menunggu tes...</div>
+<div id="bar"><div id="level"></div></div>
 
 <script>
-const hasil = document.getElementById('hasil');
+let stream,context,analyser,source,raf;
 
-let recognition;
-let sedangMendengar = false;
+const hasil=document.getElementById('hasil');
+const level=document.getElementById('level');
 
-const SR = window.SpeechRecognition ||
-           window.webkitSpeechRecognition;
+document.getElementById('start').onclick=async()=>{
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({
+      audio:true,
+      video:false
+    });
 
-function log(teks){
-  hasil.textContent += '\n' + teks;
-}
+    context=new (window.AudioContext||window.webkitAudioContext)();
 
-if(!SR){
+    if(context.state==='suspended') await context.resume();
 
-  hasil.textContent =
-    'ERROR: Browser tidak mendukung SpeechRecognition.';
+    analyser=context.createAnalyser();
+    analyser.fftSize=1024;
 
-}else{
+    source=context.createMediaStreamSource(stream);
+    source.connect(analyser);
 
-  recognition = new SR();
+    const data=new Uint8Array(analyser.fftSize);
 
-  recognition.lang = 'id-ID';
-  recognition.continuous = true;
-  recognition.interimResults = true;
-  recognition.maxAlternatives = 1;
+    hasil.innerText='Mikrofon aktif. Silakan bicara atau tepuk tangan.';
 
-  recognition.onstart = ()=>{
-    sedangMendengar = true;
-    log('STATUS: SpeechRecognition dimulai.');
-  };
+    function ukur(){
+      analyser.getByteTimeDomainData(data);
 
-  recognition.onaudiostart = ()=>{
-    log('AUDIO: Audio mulai diterima.');
-  };
+      let total=0;
+      for(let i=0;i<data.length;i++){
+        const v=(data[i]-128)/128;
+        total+=v*v;
+      }
 
-  recognition.onsoundstart = ()=>{
-    log('SOUND: Suara terdeteksi.');
-  };
+      const rms=Math.sqrt(total/data.length);
+      const persen=Math.min(100,Math.round(rms*300));
 
-  recognition.onspeechstart = ()=>{
-    log('SPEECH: Ucapan terdeteksi.');
-  };
+      level.style.width=persen+'%';
+      hasil.innerText=
+        'Mikrofon aktif\nLevel suara: '+persen+'%';
 
-  recognition.onresult = (e)=>{
-    let teks = '';
-
-    for(let i=e.resultIndex; i<e.results.length; i++){
-      teks += e.results[i][0].transcript + ' ';
+      raf=requestAnimationFrame(ukur);
     }
 
-    log('HASIL: ' + teks);
-  };
+    ukur();
 
-  recognition.onerror = (e)=>{
-    log('ERROR: ' + e.error);
-  };
-
-  recognition.onend = ()=>{
-    sedangMendengar = false;
-    log('STATUS: SpeechRecognition berhenti.');
-  };
-
-}
-
-document.getElementById('mulai').onclick = ()=>{
-  if(!recognition) return;
-
-  hasil.textContent = 'Memulai tes...';
-
-  if(sedangMendengar){
-    log('Masih aktif, tunggu sebentar.');
-    return;
-  }
-
-  try{
-    recognition.start();
   }catch(e){
-    log('ERROR START: ' + e.message);
+    hasil.innerText='ERROR: '+e.name+' - '+e.message;
   }
 };
 
-document.getElementById('stop').onclick = ()=>{
-  if(recognition && sedangMendengar){
-    recognition.stop();
-  }
+document.getElementById('stop').onclick=()=>{
+  cancelAnimationFrame(raf);
+
+  if(stream) stream.getTracks().forEach(t=>t.stop());
+  if(context) context.close();
+
+  level.style.width='0%';
+  hasil.innerText='Tes dihentikan.';
 };
 </script>
 
