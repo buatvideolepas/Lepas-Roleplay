@@ -1,10 +1,10 @@
-
 <!DOCTYPE html>
 <html lang="id">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LEPAS Test Mic 3</title>
+
 <style>
 body{
   font-family:Arial,sans-serif;
@@ -55,8 +55,10 @@ function log(teks){
 }
 
 if(!SR){
+
   hasil.textContent =
     'ERROR: Browser tidak mendukung SpeechRecognition.';
+
 }else{
 
   recognition = new SR();
@@ -101,6 +103,7 @@ if(!SR){
     sedangMendengar = false;
     log('STATUS: SpeechRecognition berhenti.');
   };
+
 }
 
 document.getElementById('mulai').onclick = ()=>{
