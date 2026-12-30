@@ -1,86 +1,131 @@
+
 <!DOCTYPE html>
 <html lang="id">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LEPAS Test 2</title>
+<title>LEPAS Test Mic 3</title>
+<style>
+body{
+  font-family:Arial,sans-serif;
+  padding:20px;
+  background:#f4f6f7;
+}
+button{
+  padding:12px 18px;
+  margin:5px;
+  border:0;
+  border-radius:8px;
+  background:#1f3a4d;
+  color:white;
+  font-size:16px;
+}
+#hasil{
+  background:white;
+  padding:15px;
+  border-radius:8px;
+  margin-top:15px;
+  white-space:pre-wrap;
+  min-height:120px;
+}
+</style>
 </head>
+
 <body>
-<h2>LEPAS Test 2 - Kamera Tanpa Audio Stream</h2>
 
-<button id="test">Mulai Tes</button>
-<button id="stop">Stop</button>
+<h2>LEPAS Test Mic 3</h2>
+<p>Tes pengenalan suara tanpa kamera.</p>
 
-<p id="status">Belum dites</p>
-<video id="video" autoplay muted playsinline width="280"></video>
+<button id="mulai">🎤 Mulai Bicara</button>
+<button id="stop">⏹ Stop</button>
+
+<div id="hasil">Menunggu tes...</div>
 
 <script>
-let cameraStream;
+const hasil = document.getElementById('hasil');
+
 let recognition;
+let sedangMendengar = false;
 
-const statusText = document.getElementById('status');
+const SR = window.SpeechRecognition ||
+           window.webkitSpeechRecognition;
 
-document.getElementById('test').onclick = async () => {
-  try {
-    // Hanya membuka kamera, tidak membuka mikrofon.
-    cameraStream = await navigator.mediaDevices.getUserMedia({
-      video: true,
-      audio: false
-    });
+function log(teks){
+  hasil.textContent += '\n' + teks;
+}
 
-    document.getElementById('video').srcObject = cameraStream;
+if(!SR){
+  hasil.textContent =
+    'ERROR: Browser tidak mendukung SpeechRecognition.';
+}else{
 
-    statusText.innerText = 'Kamera aktif. Menyiapkan pengenalan suara...';
+  recognition = new SR();
 
-    const SR = window.SpeechRecognition ||
-               window.webkitSpeechRecognition;
+  recognition.lang = 'id-ID';
+  recognition.continuous = true;
+  recognition.interimResults = true;
+  recognition.maxAlternatives = 1;
 
-    if (!SR) {
-      statusText.innerText += '\nSpeechRecognition tidak tersedia.';
-      return;
+  recognition.onstart = ()=>{
+    sedangMendengar = true;
+    log('STATUS: SpeechRecognition dimulai.');
+  };
+
+  recognition.onaudiostart = ()=>{
+    log('AUDIO: Audio mulai diterima.');
+  };
+
+  recognition.onsoundstart = ()=>{
+    log('SOUND: Suara terdeteksi.');
+  };
+
+  recognition.onspeechstart = ()=>{
+    log('SPEECH: Ucapan terdeteksi.');
+  };
+
+  recognition.onresult = (e)=>{
+    let teks = '';
+
+    for(let i=e.resultIndex; i<e.results.length; i++){
+      teks += e.results[i][0].transcript + ' ';
     }
 
-    recognition = new SR();
-    recognition.lang = 'id-ID';
-    recognition.continuous = true;
-    recognition.interimResults = true;
+    log('HASIL: ' + teks);
+  };
 
-    recognition.onstart = () => {
-      statusText.innerText = 'SpeechRecognition aktif. Silakan bicara.';
-    };
+  recognition.onerror = (e)=>{
+    log('ERROR: ' + e.error);
+  };
 
-    recognition.onresult = e => {
-      let text = '';
-      for (let i = 0; i < e.results.length; i++) {
-        text += e.results[i][0].transcript + ' ';
-      }
-      statusText.innerText = 'Terdengar: ' + text;
-    };
+  recognition.onend = ()=>{
+    sedangMendengar = false;
+    log('STATUS: SpeechRecognition berhenti.');
+  };
+}
 
-    recognition.onerror = e => {
-      statusText.innerText = 'Error: ' + e.error;
-    };
+document.getElementById('mulai').onclick = ()=>{
+  if(!recognition) return;
 
-    recognition.onend = () => {
-      statusText.innerText += '\nSpeechRecognition berhenti.';
-    };
+  hasil.textContent = 'Memulai tes...';
 
+  if(sedangMendengar){
+    log('Masih aktif, tunggu sebentar.');
+    return;
+  }
+
+  try{
     recognition.start();
-
-  } catch (e) {
-    statusText.innerText = 'Error: ' + e.name + ' - ' + e.message;
+  }catch(e){
+    log('ERROR START: ' + e.message);
   }
 };
 
-document.getElementById('stop').onclick = () => {
-  if (recognition) recognition.stop();
-
-  if (cameraStream) {
-    cameraStream.getTracks().forEach(t => t.stop());
+document.getElementById('stop').onclick = ()=>{
+  if(recognition && sedangMendengar){
+    recognition.stop();
   }
-
-  statusText.innerText += '\nTes dihentikan.';
 };
 </script>
+
 </body>
 </html>
